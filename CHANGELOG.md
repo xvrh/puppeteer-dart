@@ -1,17 +1,9 @@
 ## 3.29.0
-- Add `downloadChromeHeadlessShell()`, which downloads chrome-headless-shell,
-  the headless-only build of Chrome that Chrome for Testing publishes beside
-  Chrome. Pass its `executablePath` to `puppeteer.launch` to run where there is
-  no display: on macOS, Chrome's default headless mode still needs one and
-  exits in an account that is logged in but not on screen (a CI runner started
-  as a launch agent or over SSH). It takes the same `version`, `cachePath`,
-  `onDownloadProgress` and `platform` as `downloadChrome`, and is cached in
-  `.dart_tool/puppeteer/local-chrome-headless-shell/`, apart from Chrome.
-- Export `defaultBrowserCachePath` and `userBrowserCachePath`, which now take
-  `headlessShell: true` for the headless shell's folder, and `BrowserPlatform`,
-  the type of the `platform` parameter of the download functions.
-- A browser download that answers with an HTTP error now fails with that
-  status instead of a missing-executable error.
+- Update to Chrome 158.0.8127.88.
+- Add `downloadChromeHeadlessShell()` to download chrome-headless-shell, the
+  headless-only Chrome that runs without a display.
+- Export `defaultBrowserCachePath`, `userBrowserCachePath` and
+  `BrowserPlatform`.
 
 ## 3.28.0
 - Update to Chrome 156.0.8078.80.
