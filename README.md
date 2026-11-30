@@ -36,6 +36,7 @@ See [limitations with Flutter](#limitations-with-flutter) section.
 * [Create a static version of a Single Page Application](#create-a-static-version-of-a-single-page-application)
 * [Capture a screencast of the page](#capture-a-screencast-of-the-page)
 * [Use locators to interact with the page](#use-locators-to-interact-with-the-page)
+* [Run where there is no display](#run-where-there-is-no-display)
 * [Test a Chrome extension](#test-a-chrome-extension)
 * [Execute JavaScript code](#execute-javascript-code)
 
@@ -324,6 +325,33 @@ void main() async {
   await browser.close();
 }
 ```
+
+### Run where there is no display
+Chrome's default headless mode runs the full browser, and on macOS it still needs a display.
+In an account that is logged in but not on screen, such as a CI runner started as a launch agent or over SSH,
+Chrome fails while setting up the display and exits.
+
+`downloadChromeHeadlessShell()` downloads [chrome-headless-shell](https://developer.chrome.com/blog/chrome-headless-shell),
+the headless-only build that Chrome for Testing publishes beside Chrome, which draws without a display.
+It is what Puppeteer for Node.js launches with `headless: 'shell'`. Pass its executable to `puppeteer.launch`:
+
+```dart
+import 'package:puppeteer/puppeteer.dart';
+
+void main() async {
+  // Downloads chrome-headless-shell once, into
+  // `.dart_tool/puppeteer/local-chrome-headless-shell/`.
+  var shell = await downloadChromeHeadlessShell();
+  var browser = await puppeteer.launch(executablePath: shell.executablePath);
+  var page = await browser.newPage();
+  await page.setContent('<h1>Drawn without a display</h1>');
+  await page.screenshot();
+  await browser.close();
+}
+```
+
+It is cached in `.dart_tool/puppeteer/local-chrome-headless-shell/`, apart from Chrome. Pass
+`cachePath: userBrowserCachePath(headlessShell: true)` to share one download across projects.
 
 ### Test a Chrome extension
 Pass the paths of unpacked extensions to `puppeteer.launch(extensions: [...])`, or install them later with

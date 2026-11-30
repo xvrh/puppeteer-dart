@@ -18,23 +18,33 @@ class DownloadedBrowserInfo {
   });
 }
 
+const _chromeCacheFolder = 'local-chrome';
+const _headlessShellCacheFolder = 'local-chrome-headless-shell';
+
+String _cacheFolder({required bool headlessShell}) =>
+    headlessShell ? _headlessShellCacheFolder : _chromeCacheFolder;
+
 /// Returns the default cache directory used by [downloadChrome] when no
-/// `cachePath` is provided.
+/// `cachePath` is provided, or with [headlessShell] the one used by
+/// [downloadChromeHeadlessShell].
 ///
 /// When a Dart package config is available at runtime (the normal case for
 /// `dart test`, `flutter test`, `dart run`, `flutter run`, …), this resolves
 /// to `<workspace-root>/.dart_tool/puppeteer/local-chrome` per Dart's
 /// project-specific tool caching convention. In a workspace this is the
 /// workspace root, so all member packages share a single Chrome download.
+/// With [headlessShell], the folder is `local-chrome-headless-shell` instead,
+/// beside it.
 ///
 /// When no package config is available — which is the case for AOT-compiled
-/// executables — this falls back to an OS-appropriate user cache directory.
-String defaultBrowserCachePath() {
+/// executables — this falls back to [userBrowserCachePath].
+String defaultBrowserCachePath({bool headlessShell = false}) {
   final config = packageConfigSync();
   if (config != null) {
-    return config.resolve('puppeteer/local-chrome/').toFilePath();
+    final folder = _cacheFolder(headlessShell: headlessShell);
+    return config.resolve('puppeteer/$folder/').toFilePath();
   }
-  return userBrowserCachePath();
+  return userBrowserCachePath(headlessShell: headlessShell);
 }
 
 /// Returns a machine-wide cache directory under the OS user cache, suitable
@@ -44,32 +54,47 @@ String defaultBrowserCachePath() {
 /// macOS: `~/Library/Caches/puppeteer/local-chrome`
 /// Linux: `$XDG_CACHE_HOME/puppeteer/local-chrome` (or `~/.cache/...`)
 /// Windows: `%LOCALAPPDATA%\puppeteer\local-chrome`
-String userBrowserCachePath() {
+///
+/// With [headlessShell], the folder is `local-chrome-headless-shell` instead,
+/// beside `local-chrome`, for [downloadChromeHeadlessShell]:
+///
+/// ```dart
+/// await downloadChromeHeadlessShell(
+///   cachePath: userBrowserCachePath(headlessShell: true),
+/// );
+/// ```
+String userBrowserCachePath({bool headlessShell = false}) => p.join(
+  _userCacheRoot(),
+  'puppeteer',
+  _cacheFolder(headlessShell: headlessShell),
+);
+
+String _userCacheRoot() {
   final env = Platform.environment;
   if (Platform.isMacOS) {
     final home = env['HOME'];
     if (home != null && home.isNotEmpty) {
-      return p.join(home, 'Library', 'Caches', 'puppeteer', 'local-chrome');
+      return p.join(home, 'Library', 'Caches');
     }
   } else if (Platform.isWindows) {
     final localAppData = env['LOCALAPPDATA'];
     if (localAppData != null && localAppData.isNotEmpty) {
-      return p.join(localAppData, 'puppeteer', 'local-chrome');
+      return localAppData;
     }
   } else {
     // Linux / other POSIX.
     final xdgCache = env['XDG_CACHE_HOME'];
     if (xdgCache != null && xdgCache.isNotEmpty) {
-      return p.join(xdgCache, 'puppeteer', 'local-chrome');
+      return xdgCache;
     }
     final home = env['HOME'];
     if (home != null && home.isNotEmpty) {
-      return p.join(home, '.cache', 'puppeteer', 'local-chrome');
+      return p.join(home, '.cache');
     }
   }
   // Last resort: temp dir. Not ideal (potentially wiped on reboot) but better
   // than failing.
-  return p.join(Directory.systemTemp.path, 'puppeteer', 'local-chrome');
+  return Directory.systemTemp.path;
 }
 
 ///
@@ -96,6 +121,8 @@ String userBrowserCachePath() {
 /// and across separate processes) are coordinated so that only one actually
 /// downloads and unzips Chrome. Other callers wait for the in-flight download
 /// to finish, then return a path to the same shared installation.
+///
+/// To run where there is no display, see [downloadChromeHeadlessShell].
 Future<DownloadedBrowserInfo> downloadChrome({
   String? version,
   String? cachePath,
@@ -106,27 +133,19 @@ Future<DownloadedBrowserInfo> downloadChrome({
   cachePath ??= defaultBrowserCachePath();
   platform ??= BrowserPlatform.current;
 
-  final platformLocal = platform;
+  final url = chromeDownloadUrl(platform, version);
+  final executableRelPath = getExecutablePath(platform);
   return ensureBrowserDownloaded(
     cachePath: cachePath,
     version: version,
-    executableRelPath: getExecutablePath(platformLocal),
+    executableRelPath: executableRelPath,
     download: (partialDir) async {
-      final url = _downloadUrl(platformLocal, version!);
-      final zipPath = p.join(partialDir, p.url.basename(url));
-      await _downloadFile(url, zipPath, onDownloadProgress);
-      _unzip(zipPath, partialDir);
-      File(zipPath).deleteSync();
-
-      final exePath = p.join(partialDir, getExecutablePath(platformLocal));
-      final executableFile = File(exePath);
-      if (!executableFile.existsSync()) {
-        throw Exception("$exePath doesn't exist");
-      }
-
-      if (!Platform.isWindows) {
-        await Process.run('chmod', ['+x', executableFile.absolute.path]);
-      }
+      final executableFile = await _downloadAndUnzip(
+        url: url,
+        partialDir: partialDir,
+        executableRelPath: executableRelPath,
+        onDownloadProgress: onDownloadProgress,
+      );
       if (Platform.isMacOS) {
         final chromeAppPath = executableFile.absolute.parent.parent.parent.path;
         await Process.run('xattr', [
@@ -137,6 +156,97 @@ Future<DownloadedBrowserInfo> downloadChrome({
       }
     },
   );
+}
+
+/// Downloads chrome-headless-shell, the headless-only build of Chrome that
+/// Chrome for Testing publishes beside Chrome for each [version] and
+/// platform, to the [cachePath] directory.
+///
+/// Launch it by passing its executable to `puppeteer.launch`:
+///
+/// ```dart
+/// var shell = await downloadChromeHeadlessShell();
+/// var browser = await puppeteer.launch(executablePath: shell.executablePath);
+/// ```
+///
+/// Use it instead of [downloadChrome] to run where there is no display.
+/// Chrome's default headless mode runs the full browser, which on macOS still
+/// sets up a display: in an account that is logged in but not on screen, such
+/// as a CI runner started as a launch agent or over SSH, that fails and Chrome
+/// exits. chrome-headless-shell draws without a display. It is the browser
+/// that Puppeteer for Node.js runs with `headless: 'shell'`. It only runs
+/// headless (`headless: false` has no effect on it), and being a separate
+/// build it can differ from full Chrome in features and rendering.
+///
+/// When [cachePath] is omitted, the default location is
+/// `.dart_tool/puppeteer/local-chrome-headless-shell/` under the current Dart
+/// project (or workspace root), apart from the folder of [downloadChrome].
+/// For executables compiled to AOT it falls back to
+/// [userBrowserCachePath] with `headlessShell: true`. [version] defaults to
+/// the same Chrome version as [downloadChrome].
+///
+/// Concurrent calls are coordinated like those of [downloadChrome], so only
+/// one caller on the machine downloads a given version and platform.
+Future<DownloadedBrowserInfo> downloadChromeHeadlessShell({
+  String? version,
+  String? cachePath,
+  void Function(int received, int total)? onDownloadProgress,
+  BrowserPlatform? platform,
+}) async {
+  version ??= _lastVersion;
+  cachePath ??= defaultBrowserCachePath(headlessShell: true);
+  platform ??= BrowserPlatform.current;
+
+  final url = headlessShellDownloadUrl(platform, version);
+  final executableRelPath = getHeadlessShellExecutablePath(platform);
+  return ensureBrowserDownloaded(
+    cachePath: cachePath,
+    version: version,
+    executableRelPath: executableRelPath,
+    download: (partialDir) async {
+      final executableFile = await _downloadAndUnzip(
+        url: url,
+        partialDir: partialDir,
+        executableRelPath: executableRelPath,
+        onDownloadProgress: onDownloadProgress,
+      );
+      if (Platform.isMacOS) {
+        // No app bundle here: the executable sits beside the libraries it
+        // loads, so clear the whole folder.
+        await Process.run('xattr', [
+          '-d',
+          '-r',
+          'com.apple.quarantine',
+          executableFile.absolute.parent.path,
+        ]);
+      }
+    },
+  );
+}
+
+/// Downloads the zip at [url] into [partialDir], unzips it there and makes
+/// its executable at [executableRelPath] runnable.
+Future<File> _downloadAndUnzip({
+  required String url,
+  required String partialDir,
+  required String executableRelPath,
+  required void Function(int received, int total)? onDownloadProgress,
+}) async {
+  final zipPath = p.join(partialDir, p.url.basename(url));
+  await _downloadFile(url, zipPath, onDownloadProgress);
+  _unzip(zipPath, partialDir);
+  File(zipPath).deleteSync();
+
+  final exePath = p.join(partialDir, executableRelPath);
+  final executableFile = File(exePath);
+  if (!executableFile.existsSync()) {
+    throw Exception("$exePath doesn't exist");
+  }
+
+  if (!Platform.isWindows) {
+    await Process.run('chmod', ['+x', executableFile.absolute.path]);
+  }
+  return executableFile;
 }
 
 /// Coordinates a browser download into [cachePath]/[version], ensuring at most
@@ -380,22 +490,30 @@ Future<void> _downloadFile(
   void Function(int, int)? onReceiveProgress,
 ) async {
   final client = http.Client();
-  final response = await client.send(http.Request('get', Uri.parse(url)));
-  final totalBytes = response.contentLength ?? 0;
-  final outputFile = File(output);
-  var receivedBytes = 0;
+  try {
+    final response = await client.send(http.Request('get', Uri.parse(url)));
+    if (response.statusCode != 200) {
+      throw Exception(
+        'Download of $url failed with HTTP status ${response.statusCode}',
+      );
+    }
+    final totalBytes = response.contentLength ?? 0;
+    final outputFile = File(output);
+    var receivedBytes = 0;
 
-  await response.stream
-      .map((s) {
-        receivedBytes += s.length;
-        onReceiveProgress?.call(receivedBytes, totalBytes);
-        return s;
-      })
-      .pipe(outputFile.openWrite());
+    await response.stream
+        .map((s) {
+          receivedBytes += s.length;
+          onReceiveProgress?.call(receivedBytes, totalBytes);
+          return s;
+        })
+        .pipe(outputFile.openWrite());
 
-  client.close();
-  if (!outputFile.existsSync() || outputFile.lengthSync() == 0) {
-    throw Exception('File was not downloaded from $url to $output');
+    if (!outputFile.existsSync() || outputFile.lengthSync() == 0) {
+      throw Exception('File was not downloaded from $url to $output');
+    }
+  } finally {
+    client.close();
   }
 }
 
@@ -439,10 +557,19 @@ void _simpleUnzip(String path, String targetPath) {
 
 const _baseUrl = 'https://storage.googleapis.com/chrome-for-testing-public';
 
-String _downloadUrl(BrowserPlatform platform, String version) {
+/// The Chrome for Testing zip of Chrome [version] for [platform].
+String chromeDownloadUrl(BrowserPlatform platform, String version) {
   return '$_baseUrl/$version/${platform.folder}/chrome-${platform.folder}.zip';
 }
 
+/// The Chrome for Testing zip of chrome-headless-shell [version] for
+/// [platform].
+String headlessShellDownloadUrl(BrowserPlatform platform, String version) {
+  return '$_baseUrl/$version/${platform.folder}/'
+      'chrome-headless-shell-${platform.folder}.zip';
+}
+
+/// Where Chrome's executable is, relative to a version folder of the cache.
 String getExecutablePath(BrowserPlatform platform) {
   return switch (platform) {
     BrowserPlatform.macArm64 || BrowserPlatform.macX64 => p.join(
@@ -460,6 +587,20 @@ String getExecutablePath(BrowserPlatform platform) {
   };
 }
 
+/// Where chrome-headless-shell's executable is, relative to a version folder
+/// of the cache.
+String getHeadlessShellExecutablePath(BrowserPlatform platform) {
+  final executable = switch (platform) {
+    BrowserPlatform.macArm64 ||
+    BrowserPlatform.macX64 ||
+    BrowserPlatform.linux64 => 'chrome-headless-shell',
+    BrowserPlatform.windows32 ||
+    BrowserPlatform.windows64 => 'chrome-headless-shell.exe',
+  };
+  return p.join('chrome-headless-shell-${platform.folder}', executable);
+}
+
+/// A platform Chrome for Testing publishes builds for.
 enum BrowserPlatform {
   macArm64._('macos_arm64', 'mac-arm64'),
   macX64._('macos_x64', 'mac-x64'),
