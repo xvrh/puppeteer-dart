@@ -30,6 +30,29 @@ void main() {
     );
   });
 
+  test('the headless shell has its own default folder beside Chrome', () {
+    final chrome = defaultBrowserCachePath();
+    final shell = defaultBrowserCachePath(headlessShell: true);
+
+    expect(p.isAbsolute(shell), isTrue, reason: 'got: $shell');
+    final segments = p.split(shell);
+    expect(
+      segments.sublist(segments.lastIndexOf('.dart_tool')),
+      equals(['.dart_tool', 'puppeteer', 'local-chrome-headless-shell']),
+    );
+    expect(p.dirname(shell), p.dirname(chrome));
+  });
+
+  test('userBrowserCachePath keeps the headless shell beside Chrome', () {
+    final chrome = userBrowserCachePath();
+    final shell = userBrowserCachePath(headlessShell: true);
+
+    expect(p.basename(chrome), 'local-chrome');
+    expect(p.basename(shell), 'local-chrome-headless-shell');
+    expect(p.dirname(shell), p.dirname(chrome));
+    expect(p.basename(p.dirname(chrome)), 'puppeteer');
+  });
+
   test("default path resolves under this project's .dart_tool", () {
     final path = defaultBrowserCachePath();
     final projectDartTool = Directory(
