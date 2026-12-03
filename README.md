@@ -30,6 +30,7 @@ See [limitations with Flutter](#limitations-with-flutter) section.
 
 ## Examples
 * [Launch chrome](#launch-chrome)
+* [Connect to a running Chrome](#connect-to-a-running-chrome)
 * [Generate a PDF from an HTML page](#generate-a-pdf-from-a-page)
 * [Take a screenshot of a page](#take-a-screenshot-of-a-complete-html-page)
 * [Take a screenshot of an element in a page](#take-a-screenshot-of-a-specific-node-in-the-page)
@@ -66,6 +67,38 @@ void main() async {
 
   // Gracefully close the browser's process
   await browser.close();
+}
+```
+
+### Connect to a running Chrome
+
+Use `puppeteer.connect` if Chrome is already running. The client connects over CDP without downloading a local copy of Chrome.
+
+Set `CDP_URL` to the complete browser-level WebSocket URL. For hosted Chrome, get it from your provider's connection settings. The [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections) shows one example. Keep authenticated URLs out of source control and shared logs.
+
+This example reads the titles of open tabs and leaves their viewport settings alone with `defaultViewport: null`. Use `browser.disconnect()` to leave the browser and its tabs open.
+
+```dart
+import 'dart:io';
+import 'package:puppeteer/puppeteer.dart';
+
+Future<void> main() async {
+  var endpoint = Platform.environment['CDP_URL'];
+  if (endpoint == null || endpoint.isEmpty) {
+    throw StateError('Set CDP_URL to the browser-level WebSocket URL.');
+  }
+
+  var browser = await puppeteer.connect(
+    browserWsEndpoint: endpoint,
+    defaultViewport: null,
+  );
+  try {
+    for (var page in await browser.pages) {
+      print(await page.title);
+    }
+  } finally {
+    browser.disconnect();
+  }
 }
 ```
 
