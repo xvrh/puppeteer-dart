@@ -876,18 +876,25 @@ class PageApi {
   /// [maxWidth] Maximum frame width in pixels.
   /// [maxHeight] Maximum frame height in pixels.
   /// [frameRate] Maximum frame rate in frames per second.
+  /// [captureArea] The area to record. Defaults to `target`.
   /// Returns: A handle of the stream that holds resulting screencast data.
   Future<io.StreamHandle> startScreenRecording({
     bool? audio,
     int? maxWidth,
     int? maxHeight,
     int? frameRate,
+    @Enum(['target', 'browserWindow']) String? captureArea,
   }) async {
+    assert(
+      captureArea == null ||
+          const ['target', 'browserWindow'].contains(captureArea),
+    );
     var result = await _client.send('Page.startScreenRecording', {
       'audio': ?audio,
       'maxWidth': ?maxWidth,
       'maxHeight': ?maxHeight,
       'frameRate': ?frameRate,
+      'captureArea': ?captureArea,
     });
     return io.StreamHandle.fromJson(result['stream'] as String);
   }
@@ -1876,7 +1883,6 @@ enum PermissionsPolicyFeature {
   autofill('autofill'),
   autoplay('autoplay'),
   bluetooth('bluetooth'),
-  browsingTopics('browsing-topics'),
   camera('camera'),
   capturedSurfaceControl('captured-surface-control'),
   chDpr('ch-dpr'),
@@ -1930,7 +1936,6 @@ enum PermissionsPolicyFeature {
   hid('hid'),
   identityCredentialsGet('identity-credentials-get'),
   idleDetection('idle-detection'),
-  interestCohort('interest-cohort'),
   keyboardMap('keyboard-map'),
   languageDetector('language-detector'),
   languageModel('language-model'),
@@ -1956,6 +1961,7 @@ enum PermissionsPolicyFeature {
   ),
   rewriter('rewriter'),
   screenWakeLock('screen-wake-lock'),
+  semanticEmbedder('semantic-embedder'),
   serial('serial'),
   smartCard('smart-card'),
   speakerSelection('speaker-selection'),
