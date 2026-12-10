@@ -494,7 +494,6 @@ enum PermissionType {
   smartCard('smartCard'),
   speakerSelection('speakerSelection'),
   storageAccess('storageAccess'),
-  topLevelStorageAccess('topLevelStorageAccess'),
   videoCapture('videoCapture'),
   vr('vr'),
   wakeLockScreen('wakeLockScreen'),

@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'io/io.dart';
 
-const _lastVersion = '158.0.8127.107';
+const _lastVersion = '159.0.8154.59';
 
 class DownloadedBrowserInfo {
   final String executablePath;
