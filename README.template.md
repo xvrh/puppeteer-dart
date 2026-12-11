@@ -30,6 +30,7 @@ See [limitations with Flutter](#limitations-with-flutter) section.
 
 ## Examples
 * [Launch chrome](#launch-chrome)
+* [Connect to a running Chrome](#connect-to-a-running-chrome)
 * [Generate a PDF from an HTML page](#generate-a-pdf-from-a-page)
 * [Take a screenshot of a page](#take-a-screenshot-of-a-complete-html-page)
 * [Take a screenshot of an element in a page](#take-a-screenshot-of-a-specific-node-in-the-page)
@@ -45,6 +46,18 @@ See [limitations with Flutter](#limitations-with-flutter) section.
 Download the last revision of chrome and launch it.
 ```dart
 import 'example/example.dart';
+```
+
+### Connect to a running Chrome
+
+Use `puppeteer.connect` if Chrome is already running. The client connects over CDP without downloading a local copy of Chrome.
+
+Set `CDP_URL` to the complete browser-level WebSocket URL. For hosted Chrome, get it from your provider's connection settings. The [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections) shows one example. Keep authenticated URLs out of source control and shared logs.
+
+This example reads the titles of open tabs and leaves their viewport settings alone with `defaultViewport: null`. Use `browser.disconnect()` to leave the browser and its tabs open.
+
+```dart
+import 'example/connect_remote.dart';
 ```
 
 ### Generate a PDF from a page
