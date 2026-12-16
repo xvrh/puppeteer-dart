@@ -576,7 +576,8 @@ enum PrerenderFinalStatus {
   prerenderHostReused('PrerenderHostReused'),
   formSubmitWhenPrerendering('FormSubmitWhenPrerendering'),
   crossDocumentRestart('CrossDocumentRestart'),
-  prefetchFailedCrossOriginSubframe('PrefetchFailedCrossOriginSubframe');
+  prefetchFailedCrossOriginSubframe('PrefetchFailedCrossOriginSubframe'),
+  unexpectedMainFrameNavigation('UnexpectedMainFrameNavigation');
 
   final String value;
 
